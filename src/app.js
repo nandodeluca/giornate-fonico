@@ -656,13 +656,15 @@ function loadingLine() {
 function coopLine() {
   const c = store.data.coop;
   if (ui.coopBusy) return `<div class="note info">Leggo i dati dal sito della cooperativa…</div>`;
-  if (ui.coopError) return `<div class="note bad">Sito della cooperativa: ${esc(ui.coopError)}${coop ? ' · <a href="#" data-act="coop-sync">riprova</a>' : ''}</div>`;
+  if (ui.coopError) return `<div class="note bad" style="display:flex;align-items:center;gap:10px"><span style="flex:1">Portale della cooperativa: ${esc(ui.coopError)}</span>${coop ? '<button class="btn small" data-act="coop-sync">↻ Riprova</button>' : ''}</div>`;
   if (!c) return coop
     ? `<div class="note warn">Non hai ancora collegato il sito della cooperativa: vai in <b>Altro → Cooperativa</b>.</div>`
-    : `<div class="note warn">I dati della cooperativa arrivano dall'app Windows: collega il sito da lì (Altro → Cooperativa).</div>`;
+    : `<div class="note warn">Collega il portale della cooperativa in Altro → Cooperativa.</div>`;
   const quando = new Date(c.aggiornatoIl).toLocaleString('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const vecchio = Date.now() - c.aggiornatoIl > 2 * 60 * 60 * 1000;
-  return `<div class="note ${vecchio ? 'warn' : 'info'}">Portale della cooperativa letto ${esc(quando)} (${esc(ago(c.aggiornatoIl))})${coop ? ' · <a href="#" data-act="coop-sync">rileggi ora</a>' : ' dal PC. Per aggiornare, apri Cachet sul PC.'}</div>`;
+  return `<div class="note ${vecchio ? 'warn' : 'info'}" style="display:flex;align-items:center;gap:10px">
+    <span style="flex:1">Portale della cooperativa letto ${esc(quando)} (${esc(ago(c.aggiornatoIl))})</span>
+    ${coop ? '<button class="btn small" data-act="coop-sync">↻ Aggiorna</button>' : ''}</div>`;
 }
 
 async function doCoopSync(manual) {
@@ -685,7 +687,7 @@ async function renderCoopBox(box) {
   box.innerHTML = `
     <div><b>Sito della cooperativa (Crew Logic)</b></div>
     <div class="muted" style="font-size:13.5px">${st.configured ? `Collegato come <b>${esc(st.user)}</b>. ${store.data.coop?.aggiornatoIl ? 'Ultima lettura: ' + esc(ago(store.data.coop.aggiornatoIl)) + '.' : ''}` : 'Non collegato.'}
-      Nome utente e password restano cifrati solo su questo PC.</div>
+      ${PLATFORM === 'android' ? 'Nome utente e password restano solo su questo telefono, nello spazio privato dell\'app.' : 'Nome utente e password restano cifrati solo su questo PC.'}</div>
     <div class="grid2">
       <label class="field"><span>Nome utente</span><input type="text" id="co-user" autocomplete="off" value="${esc(st.user || '')}"></label>
       <label class="field"><span>Password</span><input type="password" id="co-pass" autocomplete="off" placeholder="${st.configured ? '••••••• (invariata)' : ''}"></label>

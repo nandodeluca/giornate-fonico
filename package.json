@@ -1,6 +1,6 @@
 {
   "name": "giornate-fonico",
-  "version": "0.2.9",
+  "version": "0.3.0",
   "private": true,
   "description": "Giornate di lavoro e riepiloghi fatture per fonico freelance, dal calendario Google",
   "type": "module",
@@ -16,6 +16,7 @@
     "@capacitor/clipboard": "^8.0.0",
     "@capacitor/core": "^8.0.0",
     "@capacitor/filesystem": "^8.0.0",
+    "@capacitor/preferences": "^8.0.1",
     "@capacitor/share": "^8.0.0",
     "@capgo/capacitor-social-login": "^8.7.11"
   },

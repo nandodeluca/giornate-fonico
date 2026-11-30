@@ -7,6 +7,7 @@ import { Clipboard } from '@capacitor/clipboard';
 import { Browser } from '@capacitor/browser';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { App } from '@capacitor/app';
+import { Preferences } from '@capacitor/preferences';
 import { CONFIG, SCOPES } from './config.js';
 
 const desktop = typeof window !== 'undefined' ? window.desktop : null;
@@ -163,12 +164,62 @@ export async function saveTextFile(filename, content) {
 
 export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0';
 
-// ---------- cooperativa (solo Windows) ----------
+// ---------- cooperativa (Crew Logic) ----------
+// Windows: lo fa l'app desktop (credenziali cifrate sul PC).
+// Android: richieste native dal telefono (credenziali nello spazio privato dell'app).
+const COOP_BASE = 'https://app.technicalnetwork.it';
+const COOP_PAGES = {
+  fatture: '/jsp/Master/fatture_operatore.jsp?offset=0&data=true&orderBy=t_fatture.num&orderType=asc&fs=true&type=l',
+  eventi: '/jsp/Master/eventi_operatori.jsp?offset=0&data=true&orderBy=t_eventi.idutente&orderType=asc&fs=true&type=l',
+};
+const looksLikeLogin = (text, url) => (/Validate\.jsp/i.test(text) && /name=["']?pass/i.test(text)) || /\/index\.jsp$/i.test(url || '');
+
+async function androidCred() {
+  const { value } = await Preferences.get({ key: 'coopCred' });
+  try { return value ? JSON.parse(value) : null; } catch { return null; }
+}
+async function androidGet(url) {
+  const r = await CapacitorHttp.request({ url, method: 'GET', responseType: 'text' });
+  return { text: typeof r.data === 'string' ? r.data : JSON.stringify(r.data), url: r.url || url, status: r.status };
+}
+async function androidLogin() {
+  const c = await androidCred();
+  if (!c?.user || !c?.pass) throw new Error('mancano le credenziali');
+  await androidGet(`${COOP_BASE}/index.jsp`);
+  const body = new URLSearchParams({ user: c.user, pass: c.pass }).toString();
+  const r = await CapacitorHttp.request({
+    url: `${COOP_BASE}/jsp/Admin/Validate.jsp`, method: 'POST', responseType: 'text',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, data: body,
+  });
+  const t = typeof r.data === 'string' ? r.data : '';
+  if (looksLikeLogin(t, r.url)) throw new Error('accesso rifiutato: controlla nome utente e password');
+}
+async function androidFetchPage(which, da, a) {
+  if (!COOP_PAGES[which]) throw new Error('pagina sconosciuta');
+  const q = new URLSearchParams({ da, a, ricerca: '', limit: '1000', filterColumns: '' }).toString();
+  const url = `${COOP_BASE}${COOP_PAGES[which]}&${q}`;
+  let r = await androidGet(url);
+  if (looksLikeLogin(r.text, r.url) || r.status === 401 || r.status === 403) {
+    await androidLogin();
+    r = await androidGet(url);
+    if (looksLikeLogin(r.text, r.url)) throw new Error('sessione non valida');
+  }
+  return r.text;
+}
+
 export const coop = PLATFORM === 'windows' ? {
   status: () => desktop.coopStatus(),
   save: (user, pass) => desktop.coopSave(user, pass),
   forget: () => desktop.coopForget(),
   fetchPage: (which, da, a) => desktop.coopFetch(which, da, a),
+} : PLATFORM === 'android' ? {
+  status: async () => { const c = await androidCred(); return { configured: !!(c?.user && c?.pass), user: c?.user || '' }; },
+  save: async (user, pass) => {
+    await Preferences.set({ key: 'coopCred', value: JSON.stringify({ user: String(user || '').trim(), pass: String(pass || '') }) });
+    try { await androidLogin(); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; }
+  },
+  forget: async () => { await Preferences.remove({ key: 'coopCred' }); },
+  fetchPage: androidFetchPage,
 } : null;
 
 // Tasto "indietro" di Android: la funzione restituisce true se ha gestito il tasto
