@@ -517,7 +517,7 @@ function openMenu() {
       if (ui.page === 'concerti') ensureMonths(concertMonths());
       if (coop && (ui.page === 'pagamenti' || ui.page === 'enpals' || ui.page === 'prospetto')) {
         const at = store.data.coop?.aggiornatoIl || 0;
-        if (Date.now() - at > 30 * 60 * 1000) doCoopSync(false);
+        if (Date.now() - at > 5 * 60 * 1000) doCoopSync(false);
       }
     });
   });
@@ -660,7 +660,9 @@ function coopLine() {
   if (!c) return coop
     ? `<div class="note warn">Non hai ancora collegato il sito della cooperativa: vai in <b>Altro → Cooperativa</b>.</div>`
     : `<div class="note warn">I dati della cooperativa arrivano dall'app Windows: collega il sito da lì (Altro → Cooperativa).</div>`;
-  return `<div class="note info">Dati cooperativa aggiornati ${esc(ago(c.aggiornatoIl))}${coop ? ' · <a href="#" data-act="coop-sync">aggiorna ora</a>' : ''}</div>`;
+  const quando = new Date(c.aggiornatoIl).toLocaleString('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const vecchio = Date.now() - c.aggiornatoIl > 2 * 60 * 60 * 1000;
+  return `<div class="note ${vecchio ? 'warn' : 'info'}">Portale della cooperativa letto ${esc(quando)} (${esc(ago(c.aggiornatoIl))})${coop ? ' · <a href="#" data-act="coop-sync">rileggi ora</a>' : ' dal PC. Per aggiornare, apri Cachet sul PC.'}</div>`;
 }
 
 async function doCoopSync(manual) {
@@ -1269,7 +1271,15 @@ if (store.meta.email && isConfigured()) {
 doCheckUpdate(false);
 if (coop && store.meta.email) {
   const at = store.data.coop?.aggiornatoIl || 0;
-  if (Date.now() - at > 3 * 60 * 60 * 1000) setTimeout(() => doCoopSync(false), 4000);
+  if (Date.now() - at > 15 * 60 * 1000) setTimeout(() => doCoopSync(false), 4000);
+  setInterval(() => {
+    const last = store.data.coop?.aggiornatoIl || 0;
+    if (Date.now() - last > 30 * 60 * 1000) doCoopSync(false);
+  }, 5 * 60 * 1000);
+  window.addEventListener('focus', () => {
+    const last = store.data.coop?.aggiornatoIl || 0;
+    if (Date.now() - last > 15 * 60 * 1000) doCoopSync(false);
+  });
 }
 // Rilegge il calendario quando torni sull'app (se è passato più di 1 minuto) e ogni 3 minuti mentre è aperta
 function refreshIfOld(maxAgeMs) {
