@@ -356,7 +356,8 @@ export function computeDay(ctx) {
   } else if (service) {
     const tariffa = num(service.tariffa);
     if (service.tipo === 'fissa') {
-      base = tariffa;
+      base = notedDoppia ? tariffa * 2 : tariffa;
+      if (notedDoppia) tipo = 'doppia';
       if (notedOt) info.push(`nota "+${notedOt} ore extra": service a giornata fissa, non pagate`);
     } else if (reperibilita && num(service.reperibilita) > 0) {
       tipo = 'reperibilita';
@@ -381,16 +382,14 @@ export function computeDay(ctx) {
       const doppiaDa = num(service.doppiaDa);
       if (tipo === 'reperibilita') {
         otPay = 0;
-      } else if (doppiaDa > 0 && otHours >= doppiaDa) {
+      } else if (notedDoppia || (doppiaDa > 0 && otHours >= doppiaDa)) {
         tipo = 'doppia';
         base = tariffa * 2;
         otPay = 0;
       } else {
         otPay = otHours * num(service.straordinario);
       }
-      if (notedDoppia && tipo !== 'doppia' && !ov.ok) {
-        issues.push({ code: 'doppia', text: 'Nelle note c\'è "doppia" ma dall\'orario non risulta' });
-      }
+
     }
   }
 
@@ -416,7 +415,7 @@ export function computeDay(ctx) {
 
   const past = date <= today;
   if (service && past && !compensoManuale && tipo !== 'reperibilita' && service.tipo !== 'fissa' && !concerto) {
-    if (times.minutes == null && !hasValue(ov.otHours)) {
+    if (times.minutes == null && !hasValue(ov.otHours) && tipo !== 'doppia') {
       issues.push({ code: 'orario', text: times.partialStart ? `Orario incompleto: c'è solo l'inizio (${hhmm(times.partialStart)})` : 'Orario mancante: non riesco a leggere l\'orario' });
     }
   }

@@ -236,3 +236,13 @@ test('concerti: basta il numero nella descrizione', () => {
   assert.equal(C.parseConcertFee('80', false), null);
   assert.equal(C.parseConcertFee('Sigla! @ Bonaventura (MI)', true), null);
 });
+
+test('"Doppia" scritto nel titolo o nella descrizione: paga doppia anche senza orario', () => {
+  const d1 = day(ev('Alfa Fiera doppia', ''), null, '2026-01-01'); // futura, senza orario
+  assert.equal(d1.tipo, 'doppia');
+  assert.equal(d1.compenso, 500);
+  assert.equal(day(ev('Alfa Fiera', 'DOPPIA')).compenso, 500);
+  assert.equal(day(ev('Alfa Fiera', '8 - 12 doppia')).compenso, 500);
+  assert.equal(day(ev('Gamma', 'doppia', '1')).compenso, 500);
+  assert.ok(!day(ev('Alfa Fiera', 'doppia')).issues.some(i => i.code === 'orario'));
+});
