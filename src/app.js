@@ -546,6 +546,19 @@ function scrollToCurrent() {
   });
 }
 
+function openHistoryYear(anno) {
+  const cur = thisMonth();
+  const y = C.buildHistory(store.data.coop, services(), store.data.settings, shiftYM(cur, -4)).find(x => x.anno === anno);
+  if (!y) return;
+  openSheet(`<h3>Storico ${esc(anno)}</h3><div class="sub">Netto per mese di scadenza · totale ${esc(C.eur(y.netto))}</div>
+    ${y.mesi.map((m, i) => `<details class="more" ${i === 0 ? 'open' : ''}><summary>Scadenza fine ${esc(C.monthLabel(m.mese))} · <b>${esc(C.eur(m.netto))}</b></summary>
+      <div class="card">${m.righe.map(r => `<div class="list-row"><span class="sw" style="background:${colorOf(r.service)}"></span>
+        <span class="grow"><div><b>${esc(r.service?.name || r.fattura.cliente)}</b> · lavoro ${esc(C.monthLabel(r.meseLavoro))}</div>
+        <div class="muted">fatt. ${esc(r.fattura.numero)} · imponibile ${esc(C.eur(r.fattura.imponibile || 0))}</div></span>
+        <span style="text-align:right"><div class="amt">${r.nettoReale ? '✓' : '~'} ${esc(C.eur(r.netto))}</div>${r.pagata ? '<span class="badge good">pagata</span>' : '<span class="badge bad">non pagata</span>'}</span></div>`).join('')}</div></details>`).join('')}
+    <div class="sheet-actions btn-row"><button class="btn" data-close-btn>Chiudi</button></div>`);
+}
+
 function forecastWorkMonths() {
   const cur = thisMonth();
   const out = [];
@@ -708,6 +721,11 @@ function viewForecast() {
   const tr = C.num(store.data.settings?.trattenutaCoop ?? 32);
   let h = loadingLine() + coopLine();
   h += `<div class="note info">Incasso = ultimo giorno del mese, secondo i giorni di pagamento di ogni service (in Service). Netto <b>✓</b> = cifra vera della cooperativa; <b>~</b> = stima con trattenuta ${tr}%. I rimborsi sono a parte.</div>`;
+  const hist = C.buildHistory(store.data.coop, services(), store.data.settings, shiftYM(cur, -4));
+  if (hist.length) {
+    h += `<div class="card pad" style="margin-top:10px"><div><b>Storico</b> <span class="muted" style="font-size:13px">· mesi prima di ${esc(C.monthLabel(shiftYM(cur, -4)))}, dalle fatture della cooperativa</span></div>
+      <div class="btn-row" style="margin-top:10px">${hist.map(y => `<button class="btn" data-act="hist-year" data-y="${y.anno}">${y.anno} · ${esc(C.eur(y.netto))}</button>`).join('')}</div></div>`;
+  }
   if (!vis.length) h += `<div class="card"><div class="empty"><b>Niente da mostrare</b>Non ci sono giornate nei mesi letti.</div></div>`;
   for (const m of vis) {
     const past = m.mese < cur;
@@ -1158,6 +1176,7 @@ function bind() {
     if (a === 'day') return openDay(b.dataset.key);
     if (a === 'cell') return openCell(b.dataset.date);
     if (a === 'loc') return openLocation(b.dataset.id);
+    if (a === 'hist-year') return openHistoryYear(b.dataset.y);
     if (a === 'loc-new') return openLocation(null);
     if (a === 'day-any') { ui.ym = b.dataset.ym; return openDay(b.dataset.key); }
     if (a === 'view') { ui.view = b.dataset.id; lsSetStr('gf.view', ui.view); render(); return; }

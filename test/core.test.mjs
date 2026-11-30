@@ -261,3 +261,14 @@ test('location e testo mail per le giornate', () => {
   ], locs);
   assert.equal(txt, 'Buongiorno,\nvi chiedo di aprire le seguenti giornate:\n- 01/12/2026 presso Hotel Quark – Via Lampedusa, 11/A Milano\n- 03/12/2026 presso Museo\n\nGrazie');
 });
+
+test('storico incassi per anno e mese', () => {
+  const sv = [{ id: 'on', name: 'ONAIR', keywords: ['onair', 'on air'], pagamentoGiorni: 60 }];
+  const coop = { fatture: [
+    { numero: '1', cliente: 'ON AIR SRL', tipo: 'F', meseLavoro: '2025-11', imponibile: 1000, netto: 650, pagata: true },
+    { numero: '2', cliente: 'ON AIR SRL', tipo: 'F', meseLavoro: '2026-03', imponibile: 500, netto: null, pagata: true },
+  ] };
+  const h = C.buildHistory(coop, sv, { trattenutaCoop: 32 }, '2026-07');
+  assert.deepEqual(h.map(y => y.anno), ['2026']);
+  assert.deepEqual(h[0].mesi.map(m => [m.mese, m.netto]), [['2026-05', 340], ['2026-01', 650]]);
+});

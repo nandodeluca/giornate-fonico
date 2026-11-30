@@ -885,3 +885,31 @@ export function enpalsMailText(days, locations) {
   });
   return `Buongiorno,\nvi chiedo di aprire le seguenti giornate:\n${righe.join('\n')}\n\nGrazie`;
 }
+
+/** Storico incassi dalle fatture della cooperativa: anno -> mese di scadenza -> righe */
+export function buildHistory(coop, services, settings, beforeYM) {
+  const tr = hasValue(settings?.trattenutaCoop) ? num(settings.trattenutaCoop) : 32;
+  const years = new Map();
+  for (const f of coop?.fatture || []) {
+    if (f.tipo === 'NC') continue;
+    const s = serviceForClient(f.cliente, services);
+    const giorni = s && hasValue(s.pagamentoGiorni) ? num(s.pagamentoGiorni) : 30;
+    const pm = paymentMonth(f.meseLavoro, giorni);
+    if (beforeYM && pm >= beforeYM) continue;
+    const reale = f.netto != null;
+    const netto = round2(reale ? f.netto : (f.imponibile || 0) * (1 - tr / 100));
+    const y = pm.slice(0, 4);
+    if (!years.has(y)) years.set(y, new Map());
+    const ms = years.get(y);
+    if (!ms.has(pm)) ms.set(pm, []);
+    ms.get(pm).push({ fattura: f, service: s, netto, nettoReale: reale, pagata: f.pagata, meseLavoro: f.meseLavoro });
+  }
+  return [...years.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([anno, ms]) => {
+    const mesi = [...ms.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([mese, righe]) => ({
+      mese, righe: righe.sort((a, b) => a.meseLavoro.localeCompare(b.meseLavoro)),
+      netto: round2(righe.reduce((a, r) => a + r.netto, 0)),
+      imponibile: round2(righe.reduce((a, r) => a + (r.fattura.imponibile || 0), 0)),
+    }));
+    return { anno, mesi, netto: round2(mesi.reduce((a, m) => a + m.netto, 0)) };
+  });
+}
