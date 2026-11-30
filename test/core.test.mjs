@@ -246,3 +246,18 @@ test('"Doppia" scritto nel titolo o nella descrizione: paga doppia anche senza o
   assert.equal(day(ev('Gamma', 'doppia', '1')).compenso, 500);
   assert.ok(!day(ev('Alfa Fiera', 'doppia')).issues.some(i => i.code === 'orario'));
 });
+
+test('location e testo mail per le giornate', () => {
+  const locs = [
+    { id: 'mp', nome: 'Magna Pars', indirizzo: 'Via Forcella, 6 Milano', parole: ['magna pars'] },
+    { id: 'qk', nome: 'Hotel Quark', indirizzo: 'Via Lampedusa, 11/A Milano', parole: ['quark'] },
+  ];
+  assert.equal(C.matchLocation('Congress Magna Pars', locs).id, 'mp');
+  assert.equal(C.matchLocation('OnAir Quark Hyundai', locs).id, 'qk');
+  assert.equal(C.matchLocation('Sigma Museo', locs), null);
+  const txt = C.enpalsMailText([
+    { date: '2026-12-01', title: 'OnAir Quark', description: '', place: 'Quark' },
+    { date: '2026-12-03', title: 'Sigma Museo', description: '', place: 'Museo' },
+  ], locs);
+  assert.equal(txt, 'Buongiorno,\nvi chiedo di aprire le seguenti giornate:\n- 01/12/2026 presso Hotel Quark – Via Lampedusa, 11/A Milano\n- 03/12/2026 presso Museo\n\nGrazie');
+});

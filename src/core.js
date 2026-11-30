@@ -589,6 +589,7 @@ export function emptyData() {
     invoices: {},
     settings: { iva: 22, ignora: ['sost'], migr1: true, trattenutaCoop: 32, migr2: true, migr3: true, updatedAt: 0 },
     coop: null,
+    locations: [],
   };
 }
 
@@ -602,6 +603,7 @@ export function normalizeData(d) {
     invoices: d.invoices && typeof d.invoices === 'object' ? d.invoices : {},
     settings: Object.assign(e.settings, d.settings || {}),
     coop: d.coop && typeof d.coop === 'object' ? d.coop : null,
+    locations: Array.isArray(d.locations) ? d.locations : [],
   };
 }
 
@@ -623,6 +625,10 @@ export function mergeData(local, remote) {
   for (const k of new Set([...Object.keys(L.invoices), ...Object.keys(R.invoices)])) out.invoices[k] = newer(L.invoices[k], R.invoices[k]);
   out.settings = newer(L.settings, R.settings);
   out.coop = newer(L.coop, R.coop) || null;
+  const lm = new Map();
+  for (const l of L.locations) lm.set(l.id, l);
+  for (const l of R.locations) lm.set(l.id, newer(lm.get(l.id), l));
+  out.locations = [...lm.values()].sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
   return out;
 }
 
@@ -848,4 +854,34 @@ export function concertSummary(days) {
     totale: round2(list.reduce((a, d) => a + d.compenso, 0)),
     senzaCifra: list.filter(d => d.issues.some(i => i.code === 'cachet')).length,
   }));
+}
+
+/** Location: la parola chiave più lunga trovata nel titolo o nella descrizione dell'evento */
+export function matchLocation(text, locations) {
+  const t = norm(stripHtml(text || ''));
+  let best = null, bestLen = 0;
+  for (const l of locations || []) {
+    if (l.deleted) continue;
+    for (const k of [...(l.parole || []), l.nome]) {
+      const kk = norm(k);
+      if (kk.length < 3) continue;
+      if (t.includes(kk) && kk.length > bestLen) { best = l; bestLen = kk.length; }
+    }
+  }
+  return best;
+}
+
+export function locationLabel(l) {
+  return [l.nome, l.indirizzo].filter(Boolean).join(' – ');
+}
+
+/** Testo della mail per far aprire le giornate */
+export function enpalsMailText(days, locations) {
+  const righe = days.map(d => {
+    const l = matchLocation(`${d.title}\n${d.description || ''}`, locations);
+    const dove = l ? locationLabel(l) : (d.place || '');
+    const data = d.date.split('-').reverse().join('/');
+    return `- ${data}${dove ? ' presso ' + dove : ''}`;
+  });
+  return `Buongiorno,\nvi chiedo di aprire le seguenti giornate:\n${righe.join('\n')}\n\nGrazie`;
 }

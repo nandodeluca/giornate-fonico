@@ -61,6 +61,17 @@ export const store = {
     store.meta.dirty = true;
     try { localStorage.setItem('gf.data', JSON.stringify(store.data)); } catch { /* niente */ }
   }
+  const st5 = store.data.settings || {};
+  if (!st5.migr5) {
+    // prime location indicate da Fernando per le richieste di apertura giornate
+    store.data.locations = store.data.locations || [];
+    const now = Date.now();
+    if (!store.data.locations.some(l => l.id === 'magnapars')) store.data.locations.push({ id: 'magnapars', nome: 'Magna Pars', indirizzo: 'Via Forcella, 6 Milano', parole: ['magna pars'], updatedAt: now });
+    if (!store.data.locations.some(l => l.id === 'quark')) store.data.locations.push({ id: 'quark', nome: 'Hotel Quark', indirizzo: 'Via Lampedusa, 11/A Milano', parole: ['quark'], updatedAt: now });
+    store.data.settings = { ...store.data.settings, migr5: true, updatedAt: now };
+    store.meta.dirty = true;
+    try { localStorage.setItem('gf.data', JSON.stringify(store.data)); } catch { /* niente */ }
+  }
   const st3 = store.data.settings || {};
   if (!st3.migr3) {
     // stima della trattenuta della cooperativa indicata da Fernando
@@ -323,4 +334,19 @@ export async function syncCoop(parsers) {
   store.data.coop = { fatture, eventi, aggiornatoIl: Date.now(), updatedAt: Date.now() };
   saveLocal(); emit(); scheduleSync();
   return { fatture: fatture.length, eventi: eventi.length };
+}
+
+export function saveLocation(l) {
+  store.data.locations = store.data.locations || [];
+  const rec = { ...l, id: l.id || uid(), updatedAt: Date.now() };
+  const i = store.data.locations.findIndex(x => x.id === rec.id);
+  if (i >= 0) store.data.locations[i] = rec; else store.data.locations.push(rec);
+  saveLocal(); emit(); scheduleSync();
+  return rec;
+}
+
+export function deleteLocation(id) {
+  const l = (store.data.locations || []).find(x => x.id === id);
+  if (l) { l.deleted = true; l.updatedAt = Date.now(); }
+  saveLocal(); emit(); scheduleSync();
 }

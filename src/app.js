@@ -3,6 +3,7 @@ import * as C from './core.js';
 import {
   store, onChange, setMeta, fetchMonthEvents, cachedMonthEvents, syncData, updateDay, resetDay,
   saveService, deleteService, setInvoice, setSettings, importFile, exportBackup, clearLocal, checkUpdate, syncCoop,
+  saveLocation, deleteLocation,
 } from './store.js';
 import { PLATFORM, APP_VERSION, signIn, signOut, isConfigured, shareText, copyText, openExternal, saveTextFile, coop, onBackButton } from './platform.js';
 
@@ -107,12 +108,13 @@ function render() {
   else if (ui.page === 'pagamenti') body = viewPayments();
   else if (ui.page === 'enpals') body = viewEnpals();
   else if (ui.page === 'concerti') body = viewConcerts();
+  else if (ui.page === 'location') body = viewLocations();
   else if (ui.tab === 'giornate') body = viewDays(m);
   else if (ui.tab === 'fatture') body = viewInvoices(m);
   else if (ui.tab === 'service') body = viewServices();
   else body = viewMore();
   const showMonth = !ui.page && (ui.tab === 'giornate' || ui.tab === 'fatture');
-  const PAGE_TITLES = { prospetto: 'Prospetto incassi', pagamenti: 'Pagamenti fatture', enpals: 'Giornate ENPALS', concerti: 'Concerti' };
+  const PAGE_TITLES = { prospetto: 'Prospetto incassi', pagamenti: 'Pagamenti fatture', enpals: 'Giornate ENPALS', concerti: 'Concerti', location: 'Location' };
   $app.innerHTML = `
     ${ui.update ? `<div class="update"><span class="grow">Nuova versione <b>${esc(ui.update.version)}</b> disponibile</span><button class="btn small" data-act="get-update">Scarica</button></div>` : ''}
     ${store.meta.needLogin ? `<div class="update"><span class="grow">Google chiede di confermare di nuovo l'accesso</span><button class="btn small" data-act="login">Accedi</button></div>` : ''}
@@ -502,14 +504,15 @@ function openMenu() {
       ${item('pagamenti', '✔', 'Pagamenti fatture', 'Fatture della cooperativa: pagate, in attesa, in ritardo')}
       ${item('enpals', '🗂', 'Giornate ENPALS', 'Giornate aperte dalla cooperativa e quelle da far aprire')}
       ${item('concerti', '♪', 'Concerti', 'Cachet dei concerti, mese per mese, a parte dal resto')}
+      ${item('location', '📍', 'Location', 'Nomi e indirizzi usati nelle richieste di apertura giornate')}
     </div>
     <div class="sheet-actions btn-row"><button class="btn" data-close-btn>Chiudi</button></div>`, sh => {
     sh.addEventListener('click', e => {
       const b = e.target.closest('[data-page]');
       if (!b) return;
       ui.page = b.dataset.page;
-      closeSheet(); render(); window.scrollTo(0, 0);
-      if (ui.page === 'prospetto') ensureMonths(forecastWorkMonths());
+      closeSheet(); render(); if (ui.page !== 'prospetto') window.scrollTo(0, 0);
+      if (ui.page === 'prospetto') { scrollToCurrent(); ensureMonths(forecastWorkMonths()).then(scrollToCurrent); }
       if (ui.page === 'enpals') ensureMonths(enpalsMonths());
       if (ui.page === 'concerti') ensureMonths(concertMonths());
       if (coop && (ui.page === 'pagamenti' || ui.page === 'enpals' || ui.page === 'prospetto')) {
@@ -534,6 +537,13 @@ async function ensureMonths(list) {
   }
   ui.monthsLoading = null;
   render();
+}
+
+function scrollToCurrent() {
+  requestAnimationFrame(() => {
+    const el = document.getElementById('mese-corrente');
+    if (el) el.scrollIntoView({ block: 'start' });
+  });
 }
 
 function forecastWorkMonths() {
@@ -584,6 +594,46 @@ function viewConcerts() {
       <div class="card">${m.concerti.map(row).join('')}</div>`;
   }
   return h;
+}
+
+const locations = () => (store.data.locations || []).filter(l => !l.deleted).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
+
+function viewLocations() {
+  const list = locations();
+  return `<div class="note info">Quando nel titolo o nella descrizione di un evento c'è una delle parole chiave, nella mail per aprire le giornate compare "presso" con nome e indirizzo della location.</div>
+    <div class="card">${list.map(l => `<button class="list-row" data-act="loc" data-id="${esc(l.id)}">
+      <span style="font-size:18px">📍</span><span class="grow"><div><b>${esc(l.nome)}</b></div><div class="muted">${esc(l.indirizzo || '')}${(l.parole || []).length ? ' · parole: ' + esc(l.parole.join(', ')) : ''}</div></span><span class="muted">›</span></button>`).join('')
+      || '<div class="empty"><b>Nessuna location</b></div>'}</div>
+    <div class="btn-row" style="margin-top:12px"><button class="btn primary" data-act="loc-new">Aggiungi location</button></div>`;
+}
+
+function openLocation(id) {
+  const l = id ? { ...(store.data.locations || []).find(x => x.id === id) } : { nome: '', indirizzo: '', parole: [] };
+  openSheet(`<h3>${id ? esc(l.nome) : 'Nuova location'}</h3><div class="sub">Usata nella mail per aprire le giornate</div>
+    <label class="field"><span>Nome</span><input type="text" id="l-nome" value="${esc(l.nome || '')}" placeholder="es. Hotel Quark"></label>
+    <label class="field"><span>Indirizzo</span><input type="text" id="l-ind" value="${esc(l.indirizzo || '')}" placeholder="es. Via Lampedusa, 11/A Milano"></label>
+    <label class="field"><span>Parole chiave nell'evento</span><input type="text" id="l-par" value="${esc((l.parole || []).join(', '))}" placeholder="es. quark">
+      <small>Se una di queste parole è nel titolo o nella descrizione dell'evento, si usa questa location. Separale con una virgola.</small></label>
+    <div class="sheet-actions btn-row">
+      ${id ? '<button class="btn danger" data-l="del">Elimina</button>' : ''}
+      <button class="btn" data-close-btn>Annulla</button>
+      <button class="btn primary" data-l="save">Salva</button>
+    </div>`, sh => {
+    let armed = false;
+    sh.addEventListener('click', e => {
+      const b = e.target.closest('[data-l]');
+      if (!b) return;
+      if (b.dataset.l === 'del') {
+        if (!armed) { armed = true; b.textContent = 'Conferma eliminazione'; return; }
+        deleteLocation(id); closeSheet(); render(); toast('Location eliminata'); return;
+      }
+      const nome = sh.querySelector('#l-nome').value.trim();
+      if (!nome) return toast('Scrivi il nome');
+      saveLocation({ ...l, nome, indirizzo: sh.querySelector('#l-ind').value.trim(),
+        parole: sh.querySelector('#l-par').value.split(',').map(x => x.trim()).filter(Boolean) });
+      closeSheet(); render(); toast('Location salvata');
+    });
+  });
 }
 
 function loadingLine() {
@@ -654,14 +704,14 @@ function viewForecast() {
   }
   const fc = C.buildForecast(sumsByMonth, services(), store.data);
   const cur = thisMonth();
-  const vis = fc.filter(m => m.mese >= shiftYM(cur, -2));
+  const vis = fc.filter(m => m.mese >= shiftYM(cur, -4));
   const tr = C.num(store.data.settings?.trattenutaCoop ?? 32);
   let h = loadingLine() + coopLine();
   h += `<div class="note info">Incasso = ultimo giorno del mese, secondo i giorni di pagamento di ogni service (in Service). Netto <b>✓</b> = cifra vera della cooperativa; <b>~</b> = stima con trattenuta ${tr}%. I rimborsi sono a parte.</div>`;
   if (!vis.length) h += `<div class="card"><div class="empty"><b>Niente da mostrare</b>Non ci sono giornate nei mesi letti.</div></div>`;
   for (const m of vis) {
     const past = m.mese < cur;
-    h += `<h2 style="display:flex;justify-content:space-between;gap:8px"><span>Scadenza fine <span style="text-transform:capitalize">${esc(C.monthLabel(m.mese))}</span>${m.mese === cur ? ' · questo mese' : ''}</span><span>${esc(C.eur(m.netto))}${m.rimborsi ? ` + ${esc(C.eur(m.rimborsi))} rimb.` : ''}</span></h2>
+    h += `<h2 ${m.mese === cur ? 'id="mese-corrente"' : ''} style="display:flex;justify-content:space-between;gap:8px;scroll-margin-top:110px"><span>Scadenza fine <span style="text-transform:capitalize">${esc(C.monthLabel(m.mese))}</span>${m.mese === cur ? ' · questo mese' : ''}</span><span>${esc(C.eur(m.netto))}${m.rimborsi ? ` + ${esc(C.eur(m.rimborsi))} rimb.` : ''}</span></h2>
       <div class="card">${m.righe.map(r => {
         let badge;
         if (r.coop?.pagata) badge = '<span class="badge good">pagata</span>';
@@ -697,9 +747,16 @@ function viewPayments() {
       <span class="grow"><div><b>${esc(f.service?.name || f.cliente)}</b> · n. ${esc(f.numero)} del ${esc(f.data.split('-').reverse().join('/'))}</div>
       <div class="muted"><span style="text-transform:capitalize">lavoro ${esc(C.monthLabel(f.meseLavoro))}</span> · imponibile ${esc(C.eur(f.imponibile || 0))}${f.netto != null ? ` · netto ${esc(C.eur(f.netto))}` : ''} · scadenza ${esc(f.scadenza.split('-').reverse().join('/'))}</div></span>
       <span>${f.stato === 'pagata' ? '<span class="badge good">pagata</span>' : f.stato === 'scaduta' ? `<span class="badge bad">${f.ritardo} gg di ritardo</span>` : '<span class="badge">in attesa</span>'}</span></div>`;
-  if (scadute.length) h += `<h2>In ritardo – da sollecitare (${scadute.length})</h2><div class="card">${scadute.map(row).join('')}</div>`;
-  if (attesa.length) h += `<h2>In attesa (${attesa.length})</h2><div class="card">${attesa.map(row).join('')}</div>`;
-  if (pagate.length) h += `<details class="more"><summary>Pagate (${pagate.length})</summary><div class="card">${pagate.map(row).join('')}</div></details>`;
+  const byMonth = list2 => {
+    const m = new Map();
+    for (const f of list2) { const k = f.data.slice(0, 7); if (!m.has(k)) m.set(k, []); m.get(k).push(f); }
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  };
+  const groups = (list2, tot) => byMonth(list2).map(([k, l]) => `<div class="muted" style="margin:12px 4px 6px;font-size:13px;font-weight:600">Emesse a ${esc(C.monthLabel(k))} · ${l.length}${tot ? ' · ~' + esc(C.eur(tot(l))) : ''}</div>
+    <div class="card">${l.map(row).join('')}</div>`).join('');
+  if (scadute.length) h += `<h2>In ritardo – da sollecitare (${scadute.length})</h2>${groups(scadute, tot)}`;
+  if (attesa.length) h += `<h2>In attesa di pagamento (${attesa.length})</h2>${groups(attesa, tot)}`;
+  if (pagate.length) h += `<h2>Pagate (${pagate.length})</h2>${byMonth(pagate).map(([k, l], i) => `<details class="more" ${i === 0 ? 'open' : ''}><summary>Emesse a ${esc(C.monthLabel(k))} · ${l.length}</summary><div class="card">${l.map(row).join('')}</div></details>`).join('')}`;
   return h;
 }
 
@@ -719,8 +776,7 @@ function viewEnpals() {
   for (const d of work) if (!d.escluso && !d.opzione && !workByDate.has(d.date)) workByDate.set(d.date, d);
   const aperteFuture = (c.eventi || []).filter(e => e.data >= today);
   const storico = (c.eventi || []).filter(e => e.data < today).sort((a, b) => b.data.localeCompare(a.data));
-  const line = d => `${C.dateLabel(d.date)} – ${d.serviceName || '?'}${d.place ? ' – ' + d.place : ''}`;
-  const mailText = `Buongiorno, vi chiedo di aprire le seguenti giornate:\n${fut.map(d => '- ' + line(d)).join('\n')}\n\nGrazie, Fernando`;
+  const mailText = C.enpalsMailText(fut, locations());
 
   h += `<div class="card"><div class="kpis">
       <div class="kpi"><div class="v" style="color:${fut.length ? 'var(--bad)' : 'var(--ok)'}">${fut.length}</div><div class="l">da far aprire</div></div>
@@ -742,7 +798,8 @@ function viewEnpals() {
   h += `<h2>Da far aprire – lavori in calendario non ancora aperti (${fut.length})</h2>`;
   h += fut.length
     ? `<div class="card">${fut.map(rowW).join('')}</div>
-       <div class="btn-row" style="margin-top:8px"><button class="btn primary" data-act="copy-enpals" data-text="${esc(mailText)}">Copia elenco per la mail</button></div>`
+       <div class="textbox" style="margin-top:8px">${esc(mailText)}</div>
+       <div class="btn-row" style="margin-top:8px"><button class="btn primary" data-act="copy-enpals" data-text="${esc(mailText)}">Copia testo per la mail</button></div>`
     : `<div class="card"><div class="empty" style="padding:16px"><b>Niente da aprire</b>Tutti i lavori futuri del calendario risultano già aperti (le opzioni "???" non contano).</div></div>`;
 
   h += `<h2>Prossime giornate già aperte (${aperteFuture.length})</h2>`;
@@ -1100,6 +1157,8 @@ function bind() {
     if (a === 'sync' || a === 'sync-all') { fullSync(); render(); return; }
     if (a === 'day') return openDay(b.dataset.key);
     if (a === 'cell') return openCell(b.dataset.date);
+    if (a === 'loc') return openLocation(b.dataset.id);
+    if (a === 'loc-new') return openLocation(null);
     if (a === 'day-any') { ui.ym = b.dataset.ym; return openDay(b.dataset.key); }
     if (a === 'view') { ui.view = b.dataset.id; lsSetStr('gf.view', ui.view); render(); return; }
     if (a === 'assign') return openAssign(b.dataset.ev);
