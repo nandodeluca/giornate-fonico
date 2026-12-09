@@ -109,12 +109,13 @@ function render() {
   else if (ui.page === 'enpals') body = viewEnpals();
   else if (ui.page === 'concerti') body = viewConcerts();
   else if (ui.page === 'location') body = viewLocations();
+  else if (ui.page === 'andamento') body = viewTrend();
   else if (ui.tab === 'giornate') body = viewDays(m);
   else if (ui.tab === 'fatture') body = viewInvoices(m);
   else if (ui.tab === 'service') body = viewServices();
   else body = viewMore();
   const showMonth = !ui.page && (ui.tab === 'giornate' || ui.tab === 'fatture');
-  const PAGE_TITLES = { prospetto: 'Prospetto incassi', pagamenti: 'Pagamenti fatture', enpals: 'Giornate ENPALS', concerti: 'Concerti', location: 'Location' };
+  const PAGE_TITLES = { prospetto: 'Prospetto incassi', pagamenti: 'Pagamenti fatture', enpals: 'Giornate ENPALS', concerti: 'Concerti', location: 'Location', andamento: 'Andamento' };
   $app.innerHTML = `
     ${ui.update ? `<div class="update"><span class="grow">Nuova versione <b>${esc(ui.update.version)}</b> disponibile</span><button class="btn small" data-act="get-update">Scarica</button></div>` : ''}
     ${store.meta.needLogin ? `<div class="update"><span class="grow">Google chiede di confermare di nuovo l'accesso</span><button class="btn small" data-act="login">Accedi</button></div>` : ''}
@@ -504,6 +505,7 @@ function openMenu() {
       ${item('pagamenti', '✔', 'Pagamenti fatture', 'Fatture della cooperativa: pagate, in attesa, in ritardo')}
       ${item('enpals', '🗂', 'Giornate ENPALS', 'Giornate aperte dalla cooperativa e quelle da far aprire')}
       ${item('concerti', '♪', 'Concerti', 'Cachet dei concerti, mese per mese, a parte dal resto')}
+      ${item('andamento', '📊', 'Andamento', 'Grafico mensile per anno: giornate, lavorato e concerti')}
       ${item('location', '📍', 'Location', 'Nomi e indirizzi usati nelle richieste di apertura giornate')}
     </div>
     <div class="sheet-actions btn-row"><button class="btn" data-close-btn>Chiudi</button></div>`, sh => {
@@ -515,6 +517,7 @@ function openMenu() {
       if (ui.page === 'prospetto') { scrollToCurrent(); ensureMonths(forecastWorkMonths()).then(scrollToCurrent); }
       if (ui.page === 'enpals') ensureMonths(enpalsMonths());
       if (ui.page === 'concerti') ensureMonths(concertMonths());
+      if (ui.page === 'andamento') ensureMonths(trendMonths(ui.trendYear || thisMonth().slice(0, 4)));
       if (coop && (ui.page === 'pagamenti' || ui.page === 'enpals' || ui.page === 'prospetto')) {
         const at = store.data.coop?.aggiornatoIl || 0;
         if (Date.now() - at > 5 * 60 * 1000) doCoopSync(false);
@@ -607,6 +610,110 @@ function viewConcerts() {
       <div class="card">${m.concerti.map(row).join('')}</div>`;
   }
   return h;
+}
+
+// ---------- andamento ----------
+const TREND_START = '2025-09';
+const MESI_BREVI = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+
+function trendMonths(year) {
+  const cur = thisMonth();
+  const out = [];
+  for (let m = 1; m <= 12; m++) {
+    const ym = `${year}-${String(m).padStart(2, '0')}`;
+    if (ym >= TREND_START && ym <= cur) out.push(ym);
+  }
+  return out;
+}
+
+function trendYears() {
+  const ys = [];
+  for (let y = Number(TREND_START.slice(0, 4)); y <= Number(thisMonth().slice(0, 4)); y++) ys.push(String(y));
+  return ys;
+}
+
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const k of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (k * p >= v) return k * p;
+  return 10 * p;
+}
+
+/** Grafico a barre mensile (una sola serie): valori sopra solo al tocco, tabella sotto */
+function barChart(rows, key, color, fmt, id) {
+  const W = 600, H = 190, L = 46, B = 26, T = 12, R = 6;
+  const vals = rows.map(r => r[key] || 0);
+  const max = niceMax(Math.max(...vals, 0));
+  const slots = 12, sw = (W - L - R) / slots, bw = Math.min(28, sw * 0.56);
+  const y = v => T + (H - T - B) * (1 - v / max);
+  let g = '';
+  const isNice = x => { const p = Math.pow(10, Math.floor(Math.log10(x))); return [1, 2, 2.5, 5, 10].some(k => Math.abs(x / p - k) < 1e-9); };
+  const div = [4, 3, 5, 2].find(n => isNice(max / n)) || 4;
+  for (let i = 0; i <= div; i++) {
+    const v = max * i / div, yy = y(v);
+    g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1"/>
+      <text x="${L - 6}" y="${yy + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${esc(fmt(v, true))}</text>`;
+  }
+  const byMonth = new Map(rows.map(r => [Number(r.mese.slice(5)) - 1, r]));
+  for (let i = 0; i < slots; i++) {
+    const cx = L + sw * i + sw / 2;
+    g += `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${MESI_BREVI[i]}</text>`;
+    const r = byMonth.get(i);
+    if (!r) continue;
+    const v = r[key] || 0;
+    const top = y(v), h = (H - B) - top;
+    const tip = `${C.monthLabel(r.mese)}: ${r[key] == null ? 'non ancora fatturato' : fmt(v)}`;
+    if (h > 0.5) {
+      const rr = Math.min(4, h, bw / 2);
+      g += `<path d="M${cx - bw / 2} ${H - B} V${top + rr} Q${cx - bw / 2} ${top} ${cx - bw / 2 + rr} ${top} H${cx + bw / 2 - rr} Q${cx + bw / 2} ${top} ${cx + bw / 2} ${top + rr} V${H - B} Z" fill="${color}"/>`;
+    }
+    g += `<rect x="${L + sw * i}" y="${T}" width="${sw}" height="${H - T - B}" fill="transparent" data-tip="${esc(tip)}" data-chart="${id}" style="cursor:pointer"/>`;
+  }
+  g += `<line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="var(--muted)" stroke-width="1"/>`;
+  return `<div style="position:relative"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Grafico mensile" style="display:block">${g}</svg>
+    <div class="tip" id="tip-${id}"></div></div>`;
+}
+
+function viewTrend() {
+  const years = trendYears();
+  const year = ui.trendYear && years.includes(ui.trendYear) ? ui.trendYear : years[years.length - 1];
+  const months = trendMonths(year);
+  const daysByMonth = {};
+  for (const ym of months) daysByMonth[ym] = monthModel(ym).days;
+  const rows = C.buildTrend(daysByMonth, store.data.coop, services(), months);
+  const totLav = rows.reduce((a, r) => a + (r.lavorato || 0), 0);
+  const totGg = rows.reduce((a, r) => a + r.giornate, 0);
+  const totConc = rows.reduce((a, r) => a + r.concertiEuro, 0);
+  const nConc = rows.reduce((a, r) => a + r.concerti, 0);
+  const cSvc = services().find(x => x.tipo === 'concerti');
+  const euroK = (v, axis) => axis ? (v >= 1000 ? `${Math.round(v / 100) / 10}k` : `${Math.round(v)}`) : C.eur(v);
+  let h = loadingLine() + coopLine();
+  h += `<div class="btn-row" style="margin:6px 0 10px">${years.map(y2 => `<button class="btn ${y2 === year ? 'primary' : ''}" data-act="trend-year" data-y="${y2}">${y2}</button>`).join('')}</div>`;
+  h += `<div class="card"><div class="kpis">
+      <div class="kpi"><div class="v">${totGg}</div><div class="l">giornate</div></div>
+      <div class="kpi"><div class="v">${esc(C.eur(totLav))}</div><div class="l">lavorato + IVA</div></div>
+      <div class="kpi"><div class="v">${esc(C.eur(totConc))}</div><div class="l">${nConc} ${nConc === 1 ? 'concerto' : 'concerti'}</div></div>
+    </div></div>`;
+  h += `<h2>Lavorato per mese (dalle fatture, + IVA)</h2><div class="card pad">${barChart(rows, 'lavorato', 'var(--accent)', euroK, 'lav')}</div>`;
+  h += `<h2>Concerti per mese</h2><div class="card pad">${barChart(rows, 'concertiEuro', colorOf(cSvc), euroK, 'conc')}</div>`;
+  h += `<h2>Mese per mese</h2><div class="card"><table class="tbl">
+    <thead><tr><th>Mese</th><th class="r">Giornate</th><th class="r">Lavorato + IVA</th><th class="r">Concerti</th></tr></thead><tbody>
+    ${rows.slice().reverse().map(r => `<tr>
+      <td style="text-transform:capitalize">${esc(C.monthLabel(r.mese))}</td>
+      <td class="r"><button class="btn small" data-act="trend-days" data-ym="${r.mese}" ${r.giornate ? '' : 'disabled'}>${r.giornate} ›</button></td>
+      <td class="r">${r.lavorato == null ? '<span class="muted">—</span>' : esc(C.eur(r.lavorato)) + ' <span class="muted">+ IVA</span>'}</td>
+      <td class="r">${r.concerti ? `${r.concerti} · ${esc(C.eur(r.concertiEuro))}` : '<span class="muted">—</span>'}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="note info">Giornate: dal calendario Google (eventi dei service, senza contare orari, note, opzioni "???" e concerti). Lavorato: imponibile delle fatture della cooperativa, per mese di lavoro (non per data di emissione). Dal settembre 2025.</div>`;
+  return h;
+}
+
+function openTrendDays(ym) {
+  const r = C.buildTrend({ [ym]: monthModel(ym).days }, store.data.coop, services(), [ym])[0];
+  openSheet(`<h3 style="text-transform:capitalize">${esc(C.monthLabel(ym))}</h3><div class="sub">${r.giornate} giornate per service</div>
+    <div class="card">${r.perService.map(p => `<div class="list-row"><span class="sw" style="background:${colorOf(p.service)};width:12px;height:12px"></span>
+      <span class="grow"><b>${esc(p.service?.name || '?')}</b></span><span class="amt">${p.n} ${p.n === 1 ? 'giornata' : 'giornate'}</span></div>`).join('')}</div>
+    <div class="sheet-actions btn-row"><button class="btn" data-close-btn>Chiudi</button></div>`);
 }
 
 const locations = () => (store.data.locations || []).filter(l => !l.deleted).sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
@@ -1181,6 +1288,8 @@ function bind() {
     if (a === 'cell') return openCell(b.dataset.date);
     if (a === 'loc') return openLocation(b.dataset.id);
     if (a === 'hist-year') return openHistoryYear(b.dataset.y);
+    if (a === 'trend-year') { ui.trendYear = b.dataset.y; render(); ensureMonths(trendMonths(ui.trendYear)); return; }
+    if (a === 'trend-days') return openTrendDays(b.dataset.ym);
     if (a === 'loc-new') return openLocation(null);
     if (a === 'day-any') { ui.ym = b.dataset.ym; return openDay(b.dataset.key); }
     if (a === 'view') { ui.view = b.dataset.id; lsSetStr('gf.view', ui.view); render(); return; }
@@ -1229,6 +1338,20 @@ function bind() {
     }
   };
   bindSwipe();
+  $app.querySelectorAll('[data-tip]').forEach(el => {
+    const show = () => {
+      const tip = document.getElementById('tip-' + el.dataset.chart);
+      if (!tip) return;
+      const box = el.closest('div').getBoundingClientRect(), r = el.getBoundingClientRect();
+      tip.textContent = el.dataset.tip;
+      tip.style.display = 'block';
+      const left = Math.min(Math.max(r.left - box.left + r.width / 2, 70), box.width - 70);
+      tip.style.left = left + 'px';
+    };
+    el.addEventListener('mouseenter', show);
+    el.addEventListener('click', show);
+    el.addEventListener('mouseleave', () => { const tip = document.getElementById('tip-' + el.dataset.chart); if (tip) tip.style.display = 'none'; });
+  });
   const box = $app.querySelector('#coop-box');
   if (box && coop) renderCoopBox(box);
   const det = $app.querySelector('details[data-act=others]');

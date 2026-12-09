@@ -272,3 +272,17 @@ test('storico incassi per anno e mese', () => {
   assert.deepEqual(h.map(y => y.anno), ['2026']);
   assert.deepEqual(h[0].mesi.map(m => [m.mese, m.netto]), [['2026-05', 340], ['2026-01', 650]]);
 });
+
+test('andamento mensile: giornate, lavorato dalle fatture, concerti', () => {
+  const sv = [{ id: 'on', name: 'ONAIR', keywords: ['onair'] }, { id: 'si', name: 'SIGMA', keywords: ['sigma'] }];
+  const days = { '2026-10': [
+    { serviceId: 'on' }, { serviceId: 'on' }, { serviceId: 'si' }, { serviceId: 'si', opzione: true },
+    { serviceId: 'concerti', concerto: true, compenso: 80 },
+  ] };
+  const coop = { fatture: [{ meseLavoro: '2026-10', imponibile: 2600, tipo: 'F' }, { meseLavoro: '2026-10', imponibile: 750, tipo: 'F' }] };
+  const [m] = C.buildTrend(days, coop, sv, ['2026-10']);
+  assert.equal(m.giornate, 3);
+  assert.deepEqual(m.perService.map(p => [p.service.id, p.n]), [['on', 2], ['si', 1]]);
+  assert.equal(m.lavorato, 3350);
+  assert.deepEqual([m.concerti, m.concertiEuro], [1, 80]);
+});

@@ -913,3 +913,28 @@ export function buildHistory(coop, services, settings, beforeYM) {
     return { anno, mesi, netto: round2(mesi.reduce((a, m) => a + m.netto, 0)) };
   });
 }
+
+/** Andamento mensile: giornate dal calendario, lavorato (imponibile) dalle fatture della cooperativa, concerti */
+export function buildTrend(daysByMonth, coop, services, months) {
+  const fattByMonth = new Map();
+  for (const f of coop?.fatture || []) {
+    const k = f.meseLavoro;
+    const v = (f.imponibile || 0) * (f.tipo === 'NC' ? -1 : 1);
+    fattByMonth.set(k, round2((fattByMonth.get(k) || 0) + v));
+  }
+  return months.map(ym => {
+    const days = daysByMonth[ym] || [];
+    const lav = days.filter(d => !d.concerto && !d.opzione && !d.escluso && d.serviceId);
+    const perService = new Map();
+    for (const d of lav) perService.set(d.serviceId, (perService.get(d.serviceId) || 0) + 1);
+    const conc = days.filter(d => d.concerto && !d.opzione && !d.escluso);
+    return {
+      mese: ym,
+      giornate: lav.length,
+      perService: [...perService.entries()].map(([id, n]) => ({ service: services.find(s => s.id === id), n })).sort((a, b) => b.n - a.n),
+      lavorato: fattByMonth.has(ym) ? fattByMonth.get(ym) : null,
+      concerti: conc.length,
+      concertiEuro: round2(conc.reduce((a, d) => a + d.compenso, 0)),
+    };
+  });
+}
