@@ -708,6 +708,31 @@ function viewTrend() {
   return h;
 }
 
+function openEnpalsHistory(year) {
+  const ev = store.data.coop?.eventi || [];
+  const anno = todayISO().slice(0, 4);
+  const anni = [...new Set(ev.map(e => e.data.slice(0, 4)).filter(y => y < anno))].sort().reverse();
+  if (!anni.length) return;
+  const y = year && anni.includes(year) ? year : anni[0];
+  const list = ev.filter(e => e.data.startsWith(y)).sort((a, b) => a.data.localeCompare(b.data));
+  const byM = new Map();
+  for (const e of list) { const k = e.data.slice(0, 7); if (!byM.has(k)) byM.set(k, []); byM.get(k).push(e); }
+  openSheet(`<h3>Storico giornate aperte</h3><div class="sub">Lette dal portale della cooperativa</div>
+    <div class="btn-row">${anni.map(a => `<button class="btn ${a === y ? 'primary' : ''}" data-hy="${a}">${a}</button>`).join('')}</div>
+    <div class="card" style="margin-top:12px"><div class="kpis" style="grid-template-columns:1fr 1fr">
+      <div class="kpi"><div class="v">${list.length}</div><div class="l">giornate aperte nel ${y}</div></div>
+      <div class="kpi"><div class="v">${byM.size}</div><div class="l">mesi con giornate</div></div>
+    </div></div>
+    ${[...byM.entries()].reverse().map(([k, l]) => `<details class="more"><summary>${esc(C.monthLabel(k))} · ${l.length} ${l.length === 1 ? 'giornata' : 'giornate'}</summary>
+      <div class="card">${l.map(e => `<div class="list-row"><span class="grow"><b>${esc(C.dateLabel(e.data))}</b> · ${esc(e.luogo)}</span></div>`).join('')}</div></details>`).join('')}
+    <div class="sheet-actions btn-row"><button class="btn" data-close-btn>Chiudi</button></div>`, sh => {
+    sh.addEventListener('click', e => {
+      const b = e.target.closest('[data-hy]');
+      if (b) openEnpalsHistory(b.dataset.hy);
+    });
+  });
+}
+
 function openTrendDays(ym) {
   const r = C.buildTrend({ [ym]: monthModel(ym).days }, store.data.coop, services(), [ym])[0];
   openSheet(`<h3 style="text-transform:capitalize">${esc(C.monthLabel(ym))}</h3><div class="sub">${r.giornate} giornate per service</div>
@@ -904,14 +929,18 @@ function viewEnpals() {
   const workByDate = new Map();
   for (const d of work) if (!d.escluso && !d.opzione && !workByDate.has(d.date)) workByDate.set(d.date, d);
   const aperteFuture = (c.eventi || []).filter(e => e.data >= today);
-  const storico = (c.eventi || []).filter(e => e.data < today).sort((a, b) => b.data.localeCompare(a.data));
+  const anno = today.slice(0, 4);
+  const storico = (c.eventi || []).filter(e => e.data < today && e.data.startsWith(anno)).sort((a, b) => b.data.localeCompare(a.data));
+  const aperteAnno = (c.eventi || []).filter(e => e.data.startsWith(anno)).length;
+  const anniPrec = [...new Set((c.eventi || []).map(e => e.data.slice(0, 4)).filter(y => y < anno))].sort().reverse();
   const mailText = C.enpalsMailText(fut, locations());
 
   h += `<div class="card"><div class="kpis">
       <div class="kpi"><div class="v" style="color:${fut.length ? 'var(--bad)' : 'var(--ok)'}">${fut.length}</div><div class="l">da far aprire</div></div>
       <div class="kpi"><div class="v">${aperteFuture.length}</div><div class="l">prossime già aperte</div></div>
-      <div class="kpi"><div class="v">${storico.length}</div><div class="l">aperte in passato</div></div>
-    </div></div>`;
+      <div class="kpi"><div class="v">${aperteAnno}</div><div class="l">aperte nel ${anno}</div></div>
+    </div>
+    ${anniPrec.length ? `<div class="svc-strip" style="justify-content:flex-end"><button class="btn small" data-act="enpals-storico">Storico anni precedenti ›</button></div>` : ''}</div>`;
 
   const rowW = d => `<button class="list-row" data-act="day-any" data-key="${esc(d.key)}" data-ym="${d.date.slice(0, 7)}"><span class="sw" style="background:${colorOf(svcById(d.serviceId))}"></span>
     <span class="grow"><div><b>${esc(C.dateLabel(d.date))}</b> · ${esc(d.serviceName || '?')}${d.place ? ' · ' + esc(d.place) : ''}</div></span></button>`;
@@ -940,8 +969,8 @@ function viewEnpals() {
   // storico per mese
   const byM = new Map();
   for (const e of storico) { const k = e.data.slice(0, 7); if (!byM.has(k)) byM.set(k, []); byM.get(k).push(e); }
-  h += `<h2>Storico giornate aperte</h2>`;
-  if (!byM.size) h += `<div class="card"><div class="empty" style="padding:16px">Nessuna giornata passata sul portale.</div></div>`;
+  h += `<h2>Giornate aperte nel ${anno} (già passate: ${storico.length})</h2>`;
+  if (!byM.size) h += `<div class="card"><div class="empty" style="padding:16px">Nessuna giornata passata sul portale quest'anno.</div></div>`;
   for (const [k, list] of byM) {
     h += `<details class="more" ${k === shiftYM(thisMonth(), 0) || k === shiftYM(thisMonth(), -1) ? 'open' : ''}><summary><span style="text-transform:capitalize">${esc(C.monthLabel(k))}</span> · ${list.length} ${list.length === 1 ? 'giornata' : 'giornate'}</summary>
       <div class="card">${list.slice().sort((a, b) => a.data.localeCompare(b.data)).map(rowE).join('')}</div></details>`;
@@ -1290,6 +1319,7 @@ function bind() {
     if (a === 'hist-year') return openHistoryYear(b.dataset.y);
     if (a === 'trend-year') { ui.trendYear = b.dataset.y; render(); ensureMonths(trendMonths(ui.trendYear)); return; }
     if (a === 'trend-days') return openTrendDays(b.dataset.ym);
+    if (a === 'enpals-storico') return openEnpalsHistory(null);
     if (a === 'loc-new') return openLocation(null);
     if (a === 'day-any') { ui.ym = b.dataset.ym; return openDay(b.dataset.key); }
     if (a === 'view') { ui.view = b.dataset.id; lsSetStr('gf.view', ui.view); render(); return; }
