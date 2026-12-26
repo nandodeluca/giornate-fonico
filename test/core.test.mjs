@@ -286,3 +286,8 @@ test('andamento mensile: giornate, lavorato dalle fatture, concerti', () => {
   assert.equal(m.lavorato, 3350);
   assert.deepEqual([m.concerti, m.concertiEuro], [1, 80]);
 });
+
+test('stesso giorno: prima il lavoro da fonico, poi opzioni, concerti ed escluse', () => {
+  const l = [{ id: 'c', concerto: true }, { id: 'x', escluso: true }, { id: 'o', opzione: true }, { id: 'f1' }, { id: 'f2' }];
+  assert.deepEqual(C.sortSameDay(l).map(d => d.id), ['f1', 'f2', 'o', 'c', 'x']);
+});

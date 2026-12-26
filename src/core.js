@@ -938,3 +938,9 @@ export function buildTrend(daysByMonth, coop, services, months) {
     };
   });
 }
+
+/** Ordine degli eventi dello stesso giorno: lavori da fonico, poi opzioni, concerti, giornate escluse */
+export function sortSameDay(list) {
+  const rank = d => (d.escluso ? 3 : d.concerto ? 2 : d.opzione ? 1 : 0);
+  return list.slice().sort((a, b) => rank(a) - rank(b));
+}

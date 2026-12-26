@@ -317,7 +317,7 @@ function viewGrid(m) {
     const iso = C.toISODate(dt);
     const out = dt.getMonth() !== mo - 1;
     const we = i % 7 >= 5;
-    const list = out ? [] : (byDate.get(iso) || []);
+    const list = out ? [] : C.sortSameDay(byDate.get(iso) || []);
     const shown = list.slice(0, 6);
     const chips = shown.map(d => {
       const s = svcById(d.serviceId);
@@ -364,7 +364,7 @@ function goMonth(n) {
 }
 
 function openCell(date) {
-  const list = monthModel(ui.ym).days.filter(d => d.date === date);
+  const list = C.sortSameDay(monthModel(ui.ym).days.filter(d => d.date === date));
   if (!list.length) { toast('Nessun lavoro in questo giorno'); return; }
   if (list.length === 1) { openDay(list[0].key); return; }
   openSheet(`<h3 style="text-transform:capitalize">${esc(new Date(date + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }))}</h3>
